@@ -41,6 +41,10 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     "rest_framework",
+    "accounts",
+    "workspace",
+    "issues",
+    "knowledge",
 ]
 
 MIDDLEWARE = [
@@ -133,3 +137,7 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+AUTH_USER_MODEL = "accounts.User"
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
