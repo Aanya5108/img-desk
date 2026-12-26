@@ -17,15 +17,63 @@ IMG maintains Channel i (Omniport), Chakra, Noticeboard and the main institute w
 
 ## Architecture
 
-A single Django backend serves three consumers: the REST API, the WebSocket layer, and the MCP server. All business logic lives in one service layer that each of them calls, so an issue updated through MCP goes through exactly the same permissions and side effects as one updated in the browser.
+A single Django backend serves three consumers: the REST API, the MCP server, and the background workers. All business logic lives in one service layer that each of them calls, so an issue updated through MCP goes through exactly the same permissions and side effects as one updated in the browser. No rule is written twice.
 
 - **Backend** - Django, Django REST Framework
-- **Database** - PostgreSQL 15+, with full-text search over workbooks, runbooks and documentation
-- **MCP server** - official MCP Python SDK over Streamable HTTP, served from the same backend
+- **Database** - PostgreSQL 16, with full-text search over workbooks, runbooks and documentation
+- **MCP server** - official MCP Python SDK over Streamable HTTP, mounted at `/mcp/` in the same process
 - **Real-time** - Django Channels
 - **Background jobs** - Celery with Redis, for email, incident escalation timers and documentation sync
 - **Frontend** - React 18+ with TypeScript, Redux Toolkit, Tailwind CSS
-- **Deployment** - Docker Compose, bringing up Postgres, Redis, the backend, a Celery worker, Celery beat, the frontend and Nginx
+- **Deployment** - Docker Compose
+
+## Running it
+
+Requires Python 3.13, PostgreSQL 16 and Redis.
+
+```
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+createdb img_desk
+cd backend
+cp .env.example .env        # then edit DB_USER to your own
+python manage.py migrate
+python manage.py seed
+python manage.py createsuperuser
+
+uvicorn config.asgi:application --reload
+```
+
+The app runs ASGI rather than WSGI because the MCP server is mounted alongside Django in the same process.
+
+| What | Where |
+|---|---|
+| Admin | http://127.0.0.1:8000/admin/ |
+| REST API | http://127.0.0.1:8000/api/ |
+| MCP server | http://127.0.0.1:8000/mcp/ |
+
+`seed` prints an MCP access token when it runs. To connect an AI assistant:
+
+```
+claude mcp add --transport http img-desk http://127.0.0.1:8000/mcp/ \
+  --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+`/api/mcp-setup/` returns the same command with the current server address.
+
+## MCP tools
+
+Every tool acts as the token's owner, with that person's per-App permissions. An assistant connected with a Developer's token sees exactly what that Developer would see in the browser.
+
+**Read:** `list_apps`, `list_labels`, `list_issues`, `my_issues`, `get_issue`, `search_workbooks`, `get_runbook`, `search_docs`
+
+**Write (requires a token with the write scope):** `add_comment`, `update_issue`, `link_commit`, `draft_workbook`
+
+**Prompt:** `fix_issue(issue_id)` - fetch the issue, search past workbooks for similar failures, search the App's docs, propose a fix, then draft a workbook.
+
+`draft_workbook` only ever writes a draft. The assistant proposes; a person decides what becomes part of the App's permanent knowledge.
 
 ## Documentation
 
@@ -39,6 +87,8 @@ Everything written lives in [`docs/`](docs/):
 Under development.
 
 - [x] Phase 1 - Proposal, database design and wireframes
-- [ ] Phase 2 - REST APIs, permissions, real-time layer, background tasks and the MCP server
+- [x] Phase 2 - Models, permissions, service layer, REST API and MCP server
 - [ ] Phase 3 - Reporter portal and developer frontend
-- [ ] Phase 4 - Dockerised deployment, seed data and the live MCP session
+- [ ] Phase 4 - Dockerised deployment, Celery workers and the live MCP session
+
+Still to finish in Phase 2: Celery for escalation timers and email, Django Channels for live updates, and Channel i OAuth, which is waiting on credentials.
