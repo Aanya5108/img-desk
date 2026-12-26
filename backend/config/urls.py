@@ -1,22 +1,48 @@
-"""
-URL configuration for config project.
+"""Every web address IMG Desk answers on.
 
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/6.1/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
+The REST API lives under /api/. The MCP server is mounted at /mcp.
 """
+
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from accounts import views as account_views
+from issues.views import IssueViewSet
+from knowledge import views as knowledge_views
+from workspace.views import AppViewSet, LabelViewSet
+
+router = DefaultRouter()
+router.register("issues", IssueViewSet, basename="issue")
+router.register("apps", AppViewSet, basename="app")
+router.register("labels", LabelViewSet, basename="label")
+router.register("workbooks", knowledge_views.WorkbookViewSet, basename="workbook")
+router.register("documents", knowledge_views.DocumentViewSet, basename="document")
+
+api_patterns = [
+    path("", include(router.urls)),
+    path("me/", account_views.me, name="me"),
+    path("tokens/", account_views.tokens, name="tokens"),
+    path("tokens/<int:pk>/revoke/", account_views.revoke_token, name="revoke-token"),
+    path("mcp-setup/", account_views.mcp_setup, name="mcp-setup"),
+    path("notifications/", account_views.notifications, name="notifications"),
+    path(
+        "issues/<str:identifier>/workbook/",
+        knowledge_views.draft_workbook,
+        name="draft-workbook",
+    ),
+    path("search/workbooks/", knowledge_views.search_workbooks, name="search-workbooks"),
+    path("search/docs/", knowledge_views.search_docs, name="search-docs"),
+    path("runbooks/<str:key>/", knowledge_views.runbook_for_app, name="runbook"),
+]
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    path("admin/", admin.site.urls),
+    path("api/", include(api_patterns)),
+    path("api-auth/", include("rest_framework.urls")),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
