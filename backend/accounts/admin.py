@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import User
+from .models import EmailVerification, Notification, PersonalAccessToken, User
 
 
 @admin.register(User)
@@ -40,3 +40,24 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+
+@admin.register(PersonalAccessToken)
+class PersonalAccessTokenAdmin(admin.ModelAdmin):
+    list_display = ("name", "user", "scope", "created_at", "last_used_at", "revoked_at")
+    list_filter = ("scope",)
+    search_fields = ("name", "user__email")
+    readonly_fields = ("token_hash", "last_used_at", "created_at")
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ("user", "kind", "issue", "is_read", "created_at")
+    list_filter = ("kind", "is_read")
+    search_fields = ("user__email", "message")
+
+
+@admin.register(EmailVerification)
+class EmailVerificationAdmin(admin.ModelAdmin):
+    list_display = ("user", "code", "created_at", "expires_at", "used_at")
+    search_fields = ("user__email",)

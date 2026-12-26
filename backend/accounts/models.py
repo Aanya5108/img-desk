@@ -1,5 +1,10 @@
+import hashlib
+import secrets
+
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.utils import timezone
 
 
 class UserManager(BaseUserManager):
@@ -68,3 +73,130 @@ class User(AbstractUser):
 
     def get_short_name(self):
         return self.name or self.email
+
+    def role_on(self, app):
+        """Return this user's role on an App, or None if they are not a member."""
+        membership = self.memberships.filter(app=app).first()
+        return membership.role if membership else None
+
+
+class EmailVerification(models.Model):
+    """A six digit code emailed to confirm an address at signup."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="verifications",
+    )
+    code = models.CharField(max_length=6)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"Code for {self.user.email}"
+
+    @property
+    def is_valid(self):
+        return self.used_at is None and timezone.now() < self.expires_at
+
+
+class PersonalAccessToken(models.Model):
+    """A token that lets an AI assistant act as this user over MCP.
+
+    Only the hash is stored. The plain token is shown once, at creation.
+    """
+
+    READ = "read"
+    WRITE = "write"
+    SCOPE_CHOICES = [(READ, "Read only"), (WRITE, "Read and write")]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="tokens",
+    )
+    name = models.CharField(max_length=100, help_text="What this token is for.")
+    token_hash = models.CharField(max_length=64, unique=True)
+    scope = models.CharField(max_length=10, choices=SCOPE_CHOICES, default=READ)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"{self.name} ({self.user.email})"
+
+    @staticmethod
+    def hash_token(raw_token):
+        return hashlib.sha256(raw_token.encode()).hexdigest()
+
+    @classmethod
+    def issue(cls, user, name, scope=READ, expires_at=None):
+        """Create a token and return (instance, plain_token)."""
+        raw_token = "imgd_" + secrets.token_urlsafe(32)
+        token = cls.objects.create(
+            user=user,
+            name=name,
+            token_hash=cls.hash_token(raw_token),
+            scope=scope,
+            expires_at=expires_at,
+        )
+        return token, raw_token
+
+    @property
+    def is_active(self):
+        if self.revoked_at is not None:
+            return False
+        if self.expires_at is not None and timezone.now() >= self.expires_at:
+            return False
+        return True
+
+    def can_write(self):
+        return self.is_active and self.scope == self.WRITE
+
+
+class Notification(models.Model):
+    """An in-app notification. Email delivery is handled by Celery."""
+
+    ASSIGNED = "assigned"
+    MENTIONED = "mentioned"
+    STATUS_CHANGED = "status_changed"
+    REPLIED = "replied"
+    ESCALATED = "escalated"
+    KIND_CHOICES = [
+        (ASSIGNED, "Assigned to you"),
+        (MENTIONED, "Mentioned you"),
+        (STATUS_CHANGED, "Status changed"),
+        (REPLIED, "New reply"),
+        (ESCALATED, "Incident escalated"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    issue = models.ForeignKey(
+        "issues.Issue",
+        on_delete=models.CASCADE,
+        related_name="notifications",
+        null=True,
+        blank=True,
+    )
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    message = models.CharField(max_length=255)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"{self.get_kind_display()} for {self.user.email}"
