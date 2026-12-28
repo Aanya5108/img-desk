@@ -1,4 +1,12 @@
-"""The MCP server: twelve tools and one prompt. """
+"""The MCP server: twelve tools and one prompt.
+
+Every tool calls the same service layer the REST API calls, so a change
+made by an AI assistant goes through exactly the same permission checks
+and side effects as one made by clicking in the browser. No business
+rule is written twice.
+
+The server runs inside the Django process and is mounted at /mcp.
+"""
 
 from asgiref.sync import sync_to_async
 from mcp.server.fastmcp import FastMCP
@@ -19,16 +27,20 @@ mcp = FastMCP(
 
 
 async def run(fn, *args, **kwargs):
-    
+    """Run a database function from async code.
+
+    Django's ORM is synchronous, so it has to happen on a worker thread.
+    """
     return await sync_to_async(fn, thread_sensitive=True)(*args, **kwargs)
 
 
-# read tools
+# ============================================================ read tools
 
 
 @mcp.tool()
 async def list_apps() -> list[dict]:
-    
+    """List the Apps you belong to, with your role and open issue count."""
+
     def work():
         from issues.models import Issue
         from workspace.permissions import member_apps, role_on
@@ -51,7 +63,11 @@ async def list_apps() -> list[dict]:
 
 @mcp.tool()
 async def list_labels(app: str) -> list[str]:
-    
+    """List the labels defined for an App.
+
+    Args:
+        app: App key, for example CHK.
+    """
 
     def work():
         from workspace.models import Label
@@ -75,7 +91,16 @@ async def list_issues(
     assignee: str | None = None,
     limit: int = 25,
 ) -> list[dict]:
-    
+    """List issues you are allowed to see, with optional filters.
+
+    Args:
+        app: App key, for example CHK.
+        status: triage, backlog, todo, in_progress, in_review, done, cancelled.
+        priority: urgent, high, medium, low, none.
+        label: Label name.
+        assignee: Email address of the assignee.
+        limit: Maximum number of issues to return.
+    """
 
     def work():
         from issues.models import Issue
@@ -101,7 +126,11 @@ async def list_issues(
 
 @mcp.tool()
 async def my_issues(limit: int = 25) -> list[dict]:
-    
+    """Issues assigned to you, most urgent first.
+
+    Args:
+        limit: Maximum number of issues to return.
+    """
 
     def work():
         from issues.models import Issue
@@ -121,7 +150,11 @@ async def my_issues(limit: int = 25) -> list[dict]:
 
 @mcp.tool()
 async def get_issue(issue_id: str) -> dict:
-    
+    """Read one issue in full: fields, comments, activity log and workbook.
+
+    Args:
+        issue_id: The issue identifier, for example CHK-142.
+    """
 
     def work():
         issue = _get(issue_id)
@@ -188,7 +221,16 @@ async def get_issue(issue_id: str) -> dict:
 async def search_workbooks(
     query: str, app: str | None = None, limit: int = 10
 ) -> list[dict]:
-    """Search published workbooks and runbook sections for past failures. """
+    """Search published workbooks and runbook sections for past failures.
+
+    Use this before proposing a fix. Most problems have happened before,
+    and the workbook says what the root cause turned out to be.
+
+    Args:
+        query: What to search for, in plain words.
+        app: Restrict to one App key.
+        limit: Maximum number of results.
+    """
 
     def work():
         from knowledge.services import search_workbooks as search
@@ -200,7 +242,15 @@ async def search_workbooks(
 
 @mcp.tool()
 async def get_runbook(app: str, topic: str | None = None) -> dict:
-    """Read an App's runbook, or one topic from it. """
+    """Read an App's runbook, or one topic from it.
+
+    Search returns fragments. This returns the App's guide in full, which
+    is what you want when setting something up rather than fixing it.
+
+    Args:
+        app: App key, for example CHK.
+        topic: Deployment, Database, Auth, Common Errors, and so on.
+    """
 
     def work():
         from knowledge.services import get_runbook as fetch
@@ -218,7 +268,16 @@ async def get_runbook(app: str, topic: str | None = None) -> dict:
 async def search_docs(
     query: str, app: str | None = None, limit: int = 10
 ) -> list[dict]:
-    """Search documentation, returning the matching section. """
+    """Search documentation, returning the matching section not the whole file.
+
+    Documents are split at their Markdown headings and indexed section by
+    section, so a result is small enough to read in full.
+
+    Args:
+        query: What to search for, in plain words.
+        app: Restrict to one App key.
+        limit: Maximum number of results.
+    """
 
     def work():
         from knowledge.services import search_docs as search
@@ -228,14 +287,20 @@ async def search_docs(
     return await run(work)
 
 
-# write tools
+# =========================================================== write tools
 
 
 @mcp.tool()
 async def add_comment(
     issue_id: str, body: str, visibility: str = "public"
 ) -> dict:
-    """Post a comment on an issue. """
+    """Post a comment on an issue.
+
+    Args:
+        issue_id: The issue identifier, for example CHK-142.
+        body: The comment text. Markdown is supported.
+        visibility: "public" for the reporter to see, or "internal" for IMG only.
+    """
 
     def work():
         from issues import services
@@ -262,6 +327,19 @@ async def update_issue(
     assignee: str | None = None,
     labels: list[str] | None = None,
 ) -> dict:
+    """Change an issue's status, priority, assignee or labels.
+
+    An incident cannot be moved to "done" until a published workbook is
+    linked to it. That rule lives in the service layer, so it applies here
+    exactly as it does in the web app.
+
+    Args:
+        issue_id: The issue identifier, for example CHK-142.
+        status: triage, backlog, todo, in_progress, in_review, done, cancelled.
+        priority: urgent, high, medium, low, none.
+        assignee: Email address of the person to assign it to.
+        labels: Replaces the current labels with this list of names.
+    """
 
     def work():
         from django.contrib.auth import get_user_model
@@ -298,6 +376,13 @@ async def update_issue(
 
 @mcp.tool()
 async def link_commit(issue_id: str, url: str, kind: str = "commit") -> dict:
+    """Attach a commit or pull request link to an issue.
+
+    Args:
+        issue_id: The issue identifier, for example CHK-142.
+        url: The commit or pull request URL.
+        kind: "commit" or "pr".
+    """
 
     def work():
         from issues import services
@@ -326,7 +411,24 @@ async def draft_workbook(
     prevention: str | None = None,
     links: str | None = None,
 ) -> dict:
-    """Write a draft workbook for an issue. """
+    """Write a draft workbook for an issue. It is never published from here.
+
+    You propose; a person decides what becomes part of the App's permanent
+    knowledge. The draft is visible to the author and the App's Maintainers,
+    who publish it from the web app.
+
+    Args:
+        issue_id: The issue identifier, for example CHK-142.
+        summary: One or two lines saying what this was.
+        symptoms: What the user actually saw.
+        root_cause: Why it broke.
+        affected_components: Which services or files were involved.
+        steps_taken: What was tried, including the commands run.
+        fix: What finally resolved it.
+        verification: How it was confirmed fixed.
+        prevention: What would stop it recurring.
+        links: Commits, pull requests, log locations.
+    """
 
     def work():
         from knowledge.services import draft_workbook as draft
@@ -398,6 +500,7 @@ def _issue_row(issue):
 
 
 def _get(issue_id):
+    """Fetch an issue the caller is allowed to see, or raise."""
     from issues.models import Issue
     from workspace.permissions import visible_issues
 
