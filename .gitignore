@@ -6,4 +6,6 @@ __pycache__/
 media/
 staticfiles/
 .DS_Store
-.vscode/
+.vscode/node_modules/
+dist/
+node_modules/
