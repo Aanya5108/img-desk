@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    "channels",
     "rest_framework",
     "django.contrib.postgres",
     "accounts",
@@ -133,6 +134,7 @@ STATIC_URL = 'static/'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
+DEFAULT_FROM_EMAIL = "imgdesk@iitr.ac.in"
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
@@ -153,4 +155,33 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
+}
+
+
+# --- Celery (background jobs) ---
+CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
+CELERY_RESULT_BACKEND = CELERY_BROKER_URL
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE
+
+
+# --- Channels (live updates) ---
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [CELERY_BROKER_URL]},
+    },
+}
+
+# How long an incident may go unacknowledged before the App's
+# maintainers are told about it.
+INCIDENT_ESCALATION_MINUTES = 15
+
+# Jobs Celery beat runs on a timer. 3600 seconds = once an hour.
+CELERY_BEAT_SCHEDULE = {
+    "sync-git-docs": {
+        "task": "knowledge.tasks.sync_all_repos",
+        "schedule": 3600.0,
+    },
 }

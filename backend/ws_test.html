@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>IMG Desk live updates test</title></head>
+<body style="font-family: system-ui; max-width: 640px; margin: 40px auto;">
+  <h2>Live updates test</h2>
+  <p>Open this file after signing in to the admin at
+     <code>127.0.0.1:8000/admin/</code> in the same browser, so the
+     WebSocket is allowed to use your session.</p>
+  <p>Issue identifier:
+     <input id="ident" value="CHK-1" style="padding:4px">
+     <button onclick="connect()">Connect</button></p>
+  <pre id="log" style="background:#f4f4f4; padding:12px; min-height:160px;"></pre>
+
+  <script>
+    let socket = null;
+    function log(line) {
+      document.getElementById("log").textContent += line + "\n";
+    }
+    function connect() {
+      if (socket) { socket.close(); }
+      const id = document.getElementById("ident").value.trim();
+      socket = new WebSocket("ws://127.0.0.1:8000/ws/issues/" + id + "/");
+      socket.onopen    = () => log("connected to " + id);
+      socket.onmessage = (e) => log("event: " + e.data);
+      socket.onclose   = (e) => log("closed, code " + e.code);
+      socket.onerror   = () => log("error");
+    }
+  </script>
+</body>
+</html>

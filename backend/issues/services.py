@@ -6,6 +6,7 @@ change made by an AI assistant goes through exactly the same checks and
 side effects as one made by clicking in the browser.
 """
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -13,7 +14,9 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from accounts.models import Notification
 from workspace.permissions import is_maintainer, is_member, is_staff_member
 
+from .broadcast import broadcast_issue
 from .models import Activity, Comment, IncidentUpdate, Issue
+from .tasks import escalate_incident, send_notification_email
 
 TRACKED_FIELDS = ("status", "priority", "assignee", "severity", "due_date")
 
@@ -31,11 +34,34 @@ def _log(issue, actor, verb, field_name="", old_value="", new_value=""):
 
 
 def _notify(user, issue, kind, message):
+    """Create the in-app notification and queue the email for it.
+
+    The email is queued with on_commit rather than straight away. Most of
+    the functions below run inside a transaction, so until that
+    transaction commits the new row is invisible to everything else. The
+    Celery worker is a separate program and can pick the job up within
+    milliseconds, find no such notification, and send nothing. on_commit
+    holds the job back until the write is really saved, and drops it if
+    the transaction is rolled back.
+    """
     if user is None:
         return None
-    return Notification.objects.create(
+    notification = Notification.objects.create(
         user=user, issue=issue, kind=kind, message=message
     )
+    transaction.on_commit(
+        lambda: send_notification_email.delay(notification.id)
+    )
+    return notification
+
+
+def _broadcast_later(issue, kind, payload=None):
+    """Push a live update, once the change is safely saved.
+
+    Same reasoning as the email above: a browser told about a change
+    before it is committed could fetch the old data back.
+    """
+    transaction.on_commit(lambda: broadcast_issue(issue, kind, payload))
 
 
 # ---------------------------------------------------------------- create
@@ -75,7 +101,18 @@ def create_issue(actor, app, title, description="", type=Issue.BUG, affected_url
                 membership.user, issue, Notification.ESCALATED,
                 f"{issue.identifier} declared as an incident",
             )
+        _schedule_escalation(issue)
     return issue
+
+
+def _schedule_escalation(issue):
+    """Check back later to see whether anyone acknowledged the incident."""
+    delay_seconds = getattr(settings, "INCIDENT_ESCALATION_MINUTES", 15) * 60
+    transaction.on_commit(
+        lambda: escalate_incident.apply_async(
+            args=[issue.id], countdown=delay_seconds
+        )
+    )
 
 
 # ---------------------------------------------------------------- update
@@ -128,6 +165,7 @@ def update_issue(actor, issue, **changes):
 
     if touched:
         issue.save()
+        _broadcast_later(issue, "issue.updated", {"fields": touched})
     return issue
 
 
@@ -254,6 +292,12 @@ def add_comment(actor, issue, body, visibility=Comment.PUBLIC):
             issue.assignee, issue, Notification.REPLIED,
             f"New comment on {issue.identifier}",
         )
+
+    _broadcast_later(
+        issue,
+        "comment.added",
+        {"comment_id": comment.id, "visibility": comment.visibility},
+    )
     return comment
 
 
@@ -271,6 +315,8 @@ def declare_incident(actor, issue, severity=Issue.SEV2):
     issue.save(update_fields=["is_incident", "severity", "declared_at", "priority"])
     _log(issue, actor, "declared incident", field_name="severity",
          new_value=severity)
+    _schedule_escalation(issue)
+    _broadcast_later(issue, "incident.declared", {"severity": severity})
     return issue
 
 
@@ -288,6 +334,7 @@ def acknowledge_incident(actor, issue):
     issue.acknowledged_by = actor
     issue.save(update_fields=["acknowledged_at", "acknowledged_by"])
     _log(issue, actor, "acknowledged")
+    _broadcast_later(issue, "incident.acknowledged")
     return issue
 
 
@@ -307,6 +354,8 @@ def post_incident_update(actor, issue, state, body):
     if state == IncidentUpdate.RESOLVED and not issue.resolved_at:
         issue.resolved_at = timezone.now()
         issue.save(update_fields=["resolved_at"])
+
+    _broadcast_later(issue, "incident.update", {"state": state})
     return update
 
 
