@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    "channels",
     "rest_framework",
     "django.contrib.postgres",
     "accounts",
@@ -163,3 +164,24 @@ CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+
+
+# --- Channels (live updates) ---
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [CELERY_BROKER_URL]},
+    },
+}
+
+# How long an incident may go unacknowledged before the App's
+# maintainers are told about it.
+INCIDENT_ESCALATION_MINUTES = 15
+
+# Jobs Celery beat runs on a timer. 3600 seconds = once an hour.
+CELERY_BEAT_SCHEDULE = {
+    "sync-git-docs": {
+        "task": "knowledge.tasks.sync_all_repos",
+        "schedule": 3600.0,
+    },
+}

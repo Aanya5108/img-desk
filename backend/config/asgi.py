@@ -1,22 +1,4 @@
-"""ASGI entry point.
-
-Three things share one address:
-
-  /mcp        the MCP server, over Streamable HTTP
-  /           everything else, which is Django
-  ws://...    WebSockets, handled by Channels
-
-ProtocolTypeRouter sits on top and sends each incoming connection to the
-right one based on what kind of connection it is. Ordinary requests and
-the server's own startup go to Starlette, which holds the MCP server and
-Django. WebSocket connections go to Channels.
-
-The "lifespan" entry matters: it is the startup and shutdown signal, and
-it is what starts the MCP session manager. Without it a client connecting
-to /mcp gets "Task group is not initialized".
-
-Run it with:  uvicorn config.asgi:application --reload
-"""
+"""ASGI entry point."""
 
 import contextlib
 import os

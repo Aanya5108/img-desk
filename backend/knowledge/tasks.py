@@ -1,12 +1,4 @@
-"""Background jobs for the documentation knowledge base.
-
-Each App can link Git repositories. The Markdown files listed on a
-repository are fetched here and split into sections, so a search returns
-the relevant part of a file rather than the whole file.
-
-Fetching uses the raw file address that GitHub serves, which is the same
-thing your browser downloads when you click "Raw" on a file.
-"""
+"""Background jobs for the documentation knowledge base."""
 
 import hashlib
 from urllib.error import HTTPError, URLError
@@ -40,9 +32,6 @@ def sync_repo(repo_id):
     if repo is None:
         return "repository no longer exists"
 
-    # Only addresses we recognise are fetched. Without this check a
-    # maintainer could point the server at any address on the network,
-    # including ones only the server can reach.
     if not repo.url.startswith(GITHUB_PREFIX):
         return f"skipped {repo.url}: only GitHub repositories are supported"
 
@@ -62,8 +51,6 @@ def sync_repo(repo_id):
         if text is None:
             continue
 
-        # If the file has not changed since last time there is nothing to
-        # do. Comparing a hash is cheaper than comparing the whole text.
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
         document, _created = Document.objects.get_or_create(
@@ -92,11 +79,7 @@ def sync_repo(repo_id):
 
 @shared_task
 def sync_all_repos():
-    """Queue a sync for every linked repository.
-
-    Celery beat runs this on a schedule. It only queues the individual
-    jobs, so one slow repository cannot hold up the others.
-    """
+    """Queue a sync for every linked repository."""
     from knowledge.models import GitRepo
 
     repo_ids = list(GitRepo.objects.values_list("id", flat=True))

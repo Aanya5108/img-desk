@@ -1,9 +1,4 @@
-"""Pushing changes out to everyone watching an issue.
-
-The service layer calls broadcast_issue() after it changes something.
-Anyone with that issue open in a browser is sent the news immediately
-instead of having to refresh.
-"""
+"""Pushing changes out to everyone watching an issue."""
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer

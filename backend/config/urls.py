@@ -1,7 +1,4 @@
-"""Every web address IMG Desk answers on.
-
-The REST API lives under /api/. The MCP server is mounted at /mcp.
-"""
+"""Every web address IMG Desk answers on."""
 
 from django.conf import settings
 from django.conf.urls.static import static
@@ -9,7 +6,9 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from accounts import registration as account_registration
 from accounts import views as account_views
+from issues.attachments import upload_attachment
 from issues.views import IssueViewSet
 from knowledge import views as knowledge_views
 from workspace.views import AppViewSet, LabelViewSet
@@ -24,6 +23,14 @@ router.register("documents", knowledge_views.DocumentViewSet, basename="document
 api_patterns = [
     path("", include(router.urls)),
     path("me/", account_views.me, name="me"),
+    path("auth/signup/", account_registration.signup, name="signup"),
+    path("auth/verify/", account_registration.verify_email, name="verify-email"),
+    path("auth/login/", account_registration.email_login, name="email-login"),
+    path(
+        "issues/<str:identifier>/attachments/",
+        upload_attachment,
+        name="issue-attachments",
+    ),
     path("tokens/", account_views.tokens, name="tokens"),
     path("tokens/<int:pk>/revoke/", account_views.revoke_token, name="revoke-token"),
     path("mcp-setup/", account_views.mcp_setup, name="mcp-setup"),

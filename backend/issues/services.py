@@ -1,10 +1,6 @@
-"""All the rules about issues live here.
+"""All the rules about issues live here."""
 
-The REST API, the MCP tools and the background tasks all call these
-functions rather than writing to the models directly. That way a status
-change made by an AI assistant goes through exactly the same checks and
-side effects as one made by clicking in the browser.
-"""
+import re
 
 from django.conf import settings
 from django.db import transaction
@@ -20,6 +16,8 @@ from .tasks import escalate_incident, send_notification_email
 
 TRACKED_FIELDS = ("status", "priority", "assignee", "severity", "due_date")
 
+MENTION_PATTERN = re.compile(r"@([\w.+-]+@[\w-]+\.[\w.-]+)")
+
 
 def _log(issue, actor, verb, field_name="", old_value="", new_value=""):
     """Write one row to the append-only activity log."""
@@ -34,16 +32,7 @@ def _log(issue, actor, verb, field_name="", old_value="", new_value=""):
 
 
 def _notify(user, issue, kind, message):
-    """Create the in-app notification and queue the email for it.
-
-    The email is queued with on_commit rather than straight away. Most of
-    the functions below run inside a transaction, so until that
-    transaction commits the new row is invisible to everything else. The
-    Celery worker is a separate program and can pick the job up within
-    milliseconds, find no such notification, and send nothing. on_commit
-    holds the job back until the write is really saved, and drops it if
-    the transaction is rolled back.
-    """
+    """Create the in-app notification and queue the email for it."""
     if user is None:
         return None
     notification = Notification.objects.create(
@@ -56,11 +45,7 @@ def _notify(user, issue, kind, message):
 
 
 def _broadcast_later(issue, kind, payload=None):
-    """Push a live update, once the change is safely saved.
-
-    Same reasoning as the email above: a browser told about a change
-    before it is committed could fetch the old data back.
-    """
+    """Push a live update, once the change is safely saved."""
     transaction.on_commit(lambda: broadcast_issue(issue, kind, payload))
 
 
@@ -69,11 +54,7 @@ def _broadcast_later(issue, kind, payload=None):
 
 @transaction.atomic
 def create_issue(actor, app, title, description="", type=Issue.BUG, affected_url=""):
-    """Raise a new issue. Everything starts in Triage.
-
-    Choosing "Something is Down" creates an incident immediately rather
-    than letting it wait in a queue.
-    """
+    """Raise a new issue. Everything starts in Triage."""
     if not is_member(actor, app):
         raise PermissionDenied("You are not a member of this App.")
 
@@ -179,11 +160,7 @@ def _label(value):
 
 
 def _check_can_close(issue):
-    """An incident cannot be marked Done without a published workbook.
-
-    Enforced here rather than in the UI, so it holds whether the change
-    comes from the web app or from an MCP call.
-    """
+    """An incident cannot be marked Done without a published workbook."""
     if not issue.is_incident:
         return
     workbook = getattr(issue, "workbook", None)
@@ -293,12 +270,37 @@ def add_comment(actor, issue, body, visibility=Comment.PUBLIC):
             f"New comment on {issue.identifier}",
         )
 
+    _notify_mentions(actor, issue, comment)
+
     _broadcast_later(
         issue,
         "comment.added",
         {"comment_id": comment.id, "visibility": comment.visibility},
     )
     return comment
+
+
+def _notify_mentions(actor, issue, comment):
+    """Tell anyone written as @their.email in the comment."""
+    from accounts.models import User
+
+    emails = set(MENTION_PATTERN.findall(comment.body))
+    if not emails:
+        return
+
+    for user in User.objects.filter(email__in=emails):
+        if user == actor:
+            continue
+        if not is_member(user, issue.app):
+            continue
+        if comment.visibility == Comment.INTERNAL and not is_staff_member(
+            user, issue.app
+        ):
+            continue
+        _notify(
+            user, issue, Notification.MENTIONED,
+            f"You were mentioned on {issue.identifier}",
+        )
 
 
 # ------------------------------------------------------------- incidents
@@ -361,11 +363,7 @@ def post_incident_update(actor, issue, state, body):
 
 @transaction.atomic
 def link_commit(actor, issue, url, kind="commit"):
-    """Attach a commit or pull request link to an issue.
-
-    The link goes on the workbook when there is one, so it ends up in the
-    permanent record rather than only in the activity log.
-    """
+    """Attach a commit or pull request link to an issue."""
     if not is_staff_member(actor, issue.app):
         raise PermissionDenied("Only App members working on issues can do this.")
 

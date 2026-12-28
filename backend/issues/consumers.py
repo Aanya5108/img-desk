@@ -1,9 +1,4 @@
-"""The live half of the app.
-
-A consumer is to a WebSocket what a view is to an HTTP request, except
-that it stays open for as long as the browser is connected. Anything
-broadcast to its group is pushed straight down to that browser.
-"""
+"""The live half of the app."""
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
@@ -37,11 +32,7 @@ class IssueConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def _may_watch(self):
-        """Reuse the same permission filter the REST API uses.
-
-        A reporter can only watch an issue they raised, exactly as they
-        can only read one they raised. The rule is not rewritten here.
-        """
+        """Reuse the same permission filter the REST API uses."""
         return visible_issues(self.user).filter(identifier=self.identifier).exists()
 
     async def issue_event(self, event):

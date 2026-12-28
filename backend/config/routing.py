@@ -1,8 +1,4 @@
-"""Which WebSocket addresses go to which consumer.
-
-The same idea as urls.py, but for WebSocket connections instead of
-ordinary page requests.
-"""
+"""Which WebSocket addresses go to which consumer."""
 
 from django.urls import path
 
