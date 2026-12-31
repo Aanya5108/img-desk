@@ -6,6 +6,8 @@ __pycache__/
 media/
 staticfiles/
 .DS_Store
-.vscode/node_modules/
-dist/
+.vscode/
 node_modules/
+dist/
+celerybeat-schedule*
+*.backup
